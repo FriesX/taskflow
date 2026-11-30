@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createTransport } from 'nodemailer'
 import { sendNotification, setVapidDetails } from 'web-push'
-import { getAdminServices } from './_lib/firebaseAdmin.js'
+import { cleanEnv, getAdminClient } from './_lib/firebaseAdmin.js'
 import { normalizeLang, renderNotification, type NotificationEvent } from './_lib/templates.js'
 
 interface NotifyBody {
@@ -27,10 +27,10 @@ function getBearerToken(req: VercelRequest): string | null {
 }
 
 function resolveAppUrl(req: VercelRequest): string {
-  if (process.env.APP_URL?.trim()) return process.env.APP_URL.trim()
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
-  }
+  const envUrl = cleanEnv(process.env.APP_URL)
+  if (envUrl) return envUrl
+  const vercelProd = cleanEnv(process.env.VERCEL_PROJECT_PRODUCTION_URL)
+  if (vercelProd) return `https://${vercelProd}`
   const host = req.headers['x-forwarded-host'] || req.headers.host
   if (typeof host === 'string' && host.trim()) {
     const proto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'] : 'https'
@@ -45,7 +45,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
-  const admin = getAdminServices()
+  const admin = getAdminClient()
   if (!admin) {
     return res.status(503).json({
       ok: false,
@@ -60,9 +60,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   let callerUid: string
   try {
-    const decoded = await admin.auth.verifyIdToken(token)
+    const decoded = await admin.verifyIdToken(token)
     callerUid = decoded.uid
-  } catch {
+  } catch (err) {
+    console.error('[TaskFlow Notify] Token verification failed:', err)
     return res.status(401).json({ error: 'Invalid or expired Firebase ID token' })
   }
 
@@ -87,11 +88,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Invalid inviteId' })
     }
 
-    const inviteSnap = await admin.db.doc(`projectInvites/${inviteId}`).get()
-    if (!inviteSnap.exists) {
+    const invite = await admin.getDocument(`projectInvites/${inviteId}`)
+    if (!invite) {
       return res.status(404).json({ error: 'Project invitation not found' })
     }
-    const invite = inviteSnap.data() as Record<string, unknown>
     if (invite.inviterId !== callerUid || invite.status !== 'pending') {
       return res.status(403).json({ error: 'Not authorized to notify for this invitation' })
     }
@@ -100,8 +100,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Invalid invite recipient' })
     }
 
-    const senderProfileSnap = await admin.db.doc(`profiles/${callerUid}`).get()
-    const senderProfile = senderProfileSnap.data() as Record<string, unknown> | undefined
+    const senderProfile = await admin.getDocument(`profiles/${callerUid}`)
     const senderName =
       (typeof senderProfile?.displayName === 'string' && senderProfile.displayName.trim()) ||
       (typeof senderProfile?.email === 'string' && senderProfile.email.trim()) ||
@@ -120,11 +119,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Invalid pairId' })
     }
 
-    const pairSnap = await admin.db.doc(`friendships/${pairId}`).get()
-    if (!pairSnap.exists) {
+    const pair = await admin.getDocument(`friendships/${pairId}`)
+    if (!pair) {
       return res.status(404).json({ error: 'Friend request not found' })
     }
-    const pair = pairSnap.data() as Record<string, unknown>
     if (pair.requesterId !== callerUid || pair.status !== 'pending') {
       return res.status(403).json({ error: 'Not authorized to notify for this friend request' })
     }
@@ -133,8 +131,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Invalid friend request recipient' })
     }
 
-    const senderProfileSnap = await admin.db.doc(`profiles/${callerUid}`).get()
-    const senderProfile = senderProfileSnap.data() as Record<string, unknown> | undefined
+    const senderProfile = await admin.getDocument(`profiles/${callerUid}`)
     const senderName =
       (typeof senderProfile?.displayName === 'string' && senderProfile.displayName.trim()) ||
       (typeof senderProfile?.email === 'string' && senderProfile.email.trim()) ||
@@ -150,14 +147,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Load recipient profile, preferences, and push subscriptions
-  const [recipientProfileSnap, recipientUserSnap, pushSubsSnap] = await Promise.all([
-    admin.db.doc(`profiles/${recipientUid}`).get(),
-    admin.db.doc(`users/${recipientUid}`).get(),
-    admin.db.collection(`users/${recipientUid}/pushSubscriptions`).get(),
+  const [recipientProfile, recipientUser, pushSubs] = await Promise.all([
+    admin.getDocument(`profiles/${recipientUid}`),
+    admin.getDocument(`users/${recipientUid}`),
+    admin.listCollection(`users/${recipientUid}/pushSubscriptions`),
   ])
 
-  const recipientProfile = recipientProfileSnap.data() as Record<string, unknown> | undefined
-  const recipientUser = recipientUserSnap.data() as Record<string, unknown> | undefined
   const prefs =
     typeof recipientUser?.notificationPreferences === 'object' && recipientUser.notificationPreferences !== null
       ? (recipientUser.notificationPreferences as Record<string, unknown>)
@@ -177,8 +172,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     typeof recipientProfile?.email === 'string' ? recipientProfile.email.trim() : ''
   if (!recipientEmail) {
     try {
-      const authUser = await admin.auth.getUser(recipientUid)
-      recipientEmail = authUser.email?.trim() ?? ''
+      recipientEmail = await admin.getUserEmail(recipientUid)
     } catch {
       recipientEmail = ''
     }
@@ -189,8 +183,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let pushCleaned = 0
 
   // 1. Send Email via Gmail SMTP (Nodemailer)
-  const gmailUser = process.env.GMAIL_USER?.trim().replace(/^["']|["']$/g, '')
-  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/^["']|["']$/g, '').replace(/\s+/g, '').trim()
+  const gmailUser = cleanEnv(process.env.GMAIL_USER)
+  const gmailPass = cleanEnv(process.env.GMAIL_APP_PASSWORD).replace(/\s+/g, '')
 
   let emailSkipReason: string | null = null
   if (!emailAllowed) emailSkipReason = 'opted_out'
@@ -221,21 +215,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // 2. Send Web Push (VAPID) to all registered devices of the recipient
-  const vapidPublicKey = process.env.VAPID_PUBLIC_KEY?.trim()
-  const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY?.trim()
+  const vapidPublicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY)
+  const vapidPrivateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY)
   const vapidSubject =
-    process.env.VAPID_SUBJECT?.trim() || (gmailUser ? `mailto:${gmailUser}` : 'mailto:noreply@taskflow.app')
+    cleanEnv(process.env.VAPID_SUBJECT) || (gmailUser ? `mailto:${gmailUser}` : 'mailto:noreply@taskflow.app')
 
-  if (pushAllowed && vapidPublicKey && vapidPrivateKey && !pushSubsSnap.empty) {
+  if (pushAllowed && vapidPublicKey && vapidPrivateKey && pushSubs.length > 0) {
     try {
       setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
       const payload = JSON.stringify(rendered.push)
 
       const results = await Promise.allSettled(
-        pushSubsSnap.docs.map(async subDoc => {
-          const data = subDoc.data() as Partial<StoredPushSub>
+        pushSubs.map(async entry => {
+          const data = entry.data as Partial<StoredPushSub>
           if (!data.endpoint || !data.keys?.p256dh || !data.keys?.auth) {
-            await subDoc.ref.delete().catch(() => {})
+            if (entry.path) await admin.deleteDocument(entry.path).catch(() => {})
             return 'cleaned' as const
           }
           try {
@@ -258,7 +252,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 : 0
             // 404 Not Found or 410 Gone means the push subscription is no longer valid
             if (statusCode === 404 || statusCode === 410) {
-              await subDoc.ref.delete().catch(() => {})
+              if (entry.path) await admin.deleteDocument(entry.path).catch(() => {})
               return 'cleaned' as const
             }
             console.error('[TaskFlow Notify] Push delivery error:', err)
@@ -285,7 +279,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     emailSkipReason,
     pushSent,
     pushCleaned,
-    pushSubCount: pushSubsSnap.size,
+    pushSubCount: pushSubs.length,
   })
 
   return res.status(200).json({
