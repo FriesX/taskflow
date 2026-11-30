@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import nodemailer from 'nodemailer'
-import webpush from 'web-push'
-import { getAdminServices } from './_lib/firebaseAdmin.js'
-import { normalizeLang, renderNotification, type NotificationEvent } from './_lib/templates.js'
+import { createTransport } from 'nodemailer'
+import { sendNotification, setVapidDetails } from 'web-push'
+import { getAdminServices } from './_lib/firebaseAdmin.ts'
+import { normalizeLang, renderNotification, type NotificationEvent } from './_lib/templates.ts'
 
 interface NotifyBody {
   type?: unknown
@@ -186,7 +186,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (emailAllowed && recipientEmail && gmailUser && gmailPass) {
     try {
-      const transporter = nodemailer.createTransport({
+      const transporter = createTransport({
         service: 'gmail',
         auth: {
           user: gmailUser,
@@ -214,7 +214,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (pushAllowed && vapidPublicKey && vapidPrivateKey && !pushSubsSnap.empty) {
     try {
-      webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
+      setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
       const payload = JSON.stringify(rendered.push)
 
       const results = await Promise.allSettled(
@@ -225,7 +225,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return 'cleaned' as const
           }
           try {
-            await webpush.sendNotification(
+            await sendNotification(
               {
                 endpoint: data.endpoint,
                 keys: {
