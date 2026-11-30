@@ -14,11 +14,13 @@ const STATUS_DOT: Record<string, string> = {
 export default function KanbanColumn({
   status,
   tasks,
+  isDraggingAny,
   onOpen,
   onQuickAdd,
 }: {
   status: TaskStatus
   tasks: Task[]
+  isDraggingAny: boolean
   onOpen: (t: Task) => void
   onQuickAdd: (status: TaskStatus) => void
 }) {
@@ -28,9 +30,11 @@ export default function KanbanColumn({
   return (
     <div
       ref={setNodeRef}
-      className={`flex min-h-[420px] min-w-0 flex-col rounded-2xl border p-3 transition-colors ${
+      className={`flex min-h-[420px] min-w-0 flex-col rounded-2xl border p-3 transition-[border-color,background-color,box-shadow] duration-150 ${
         isOver
-          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+          ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]/25'
+          : isDraggingAny
+          ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)]/80'
           : 'border-[var(--border)] bg-[var(--bg-subtle)]/70'
       }`}
     >
@@ -59,7 +63,13 @@ export default function KanbanColumn({
           <KanbanCard key={task.id} task={task} onOpen={onOpen} />
         ))}
         {tasks.length === 0 && (
-          <div className="grid h-24 place-items-center rounded-xl border border-dashed border-[var(--border-strong)] text-xs text-[var(--ink-muted)]">
+          <div
+            className={`grid h-24 place-items-center rounded-xl border border-dashed text-xs transition-colors duration-150 ${
+              isOver
+                ? 'border-[var(--accent)] bg-[var(--bg-surface)]/60 text-[var(--accent)] font-medium'
+                : 'border-[var(--border-strong)] text-[var(--ink-muted)]'
+            }`}
+          >
             {t('kanban.emptyCol')}
           </div>
         )}

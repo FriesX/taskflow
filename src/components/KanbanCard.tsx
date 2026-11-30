@@ -1,5 +1,5 @@
+import { memo } from 'react'
 import { useDraggable } from '@dnd-kit/core'
-import { CSS } from '@dnd-kit/utilities'
 import { format } from 'date-fns'
 import { AlertCircle, Clock, ListChecks } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -8,34 +8,25 @@ import { isOverdue } from '../lib/taskLogic'
 import { getPriorityMeta } from '../lib/priority'
 import { useData } from '../context/DataContext'
 
-export default function KanbanCard({ task, onOpen }: { task: Task; onOpen: (t: Task) => void }) {
+interface CardBodyProps {
+  task: Task
+  isOverlay?: boolean
+}
+
+export function KanbanCardContent({ task, isOverlay = false }: CardBodyProps) {
   const { t } = useTranslation()
   const { labels } = useData()
   const overdue = isOverdue(task)
   const done = task.status === 'done'
-
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: task.id,
-    data: { task },
-  })
-
-  const style = {
-    transform: CSS.Translate.toString(transform),
-    opacity: isDragging ? 0.5 : 1,
-  }
-
   const priorityInfo = getPriorityMeta(task.priority)
   const hasHeaderBadges = Boolean(task.code || task.category || priorityInfo)
 
   return (
     <div
-      ref={setNodeRef}
-      style={style}
-      {...attributes}
-      {...listeners}
-      onClick={() => onOpen(task)}
-      className={`min-w-0 overflow-hidden cursor-grab active:cursor-grabbing rounded-xl border bg-[var(--bg-surface)] p-3.5 transition-all hover:border-[var(--border-strong)] hover:-translate-y-[1px] ${
-        isDragging ? 'border-[var(--accent)] shadow-[var(--shadow-md)]' : 'border-[var(--border)]'
+      className={`min-w-0 overflow-hidden rounded-xl border bg-[var(--bg-surface)] p-3.5 select-none ${
+        isOverlay
+          ? 'border-[var(--accent)] shadow-[var(--shadow-lg)] ring-2 ring-[var(--accent)]/35 scale-[1.02] rotate-[0.75deg] cursor-grabbing'
+          : 'border-[var(--border)] transition-[border-color,box-shadow] duration-150 hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-sm)]'
       }`}
     >
       {hasHeaderBadges && (
@@ -115,3 +106,32 @@ export default function KanbanCard({ task, onOpen }: { task: Task; onOpen: (t: T
     </div>
   )
 }
+
+const KanbanCard = memo(function KanbanCard({
+  task,
+  onOpen,
+}: {
+  task: Task
+  onOpen: (t: Task) => void
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: task.id,
+    data: { task },
+  })
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      onClick={() => onOpen(task)}
+      className={`touch-none cursor-grab active:cursor-grabbing rounded-xl ${
+        isDragging ? 'opacity-30' : 'opacity-100'
+      }`}
+    >
+      <KanbanCardContent task={task} />
+    </div>
+  )
+})
+
+export default KanbanCard
