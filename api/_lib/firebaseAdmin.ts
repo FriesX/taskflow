@@ -2,6 +2,11 @@ import { cert, getApps, initializeApp, type App, type ServiceAccount } from 'fir
 import { getAuth, type Auth } from 'firebase-admin/auth'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 
+function cleanEnv(val?: string): string {
+  if (!val) return ''
+  return val.trim().replace(/^["']|["']$/g, '').trim()
+}
+
 function parseServiceAccount(): ServiceAccount | null {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()
   if (rawJson) {
@@ -31,9 +36,9 @@ function parseServiceAccount(): ServiceAccount | null {
     }
   }
 
-  const projectId = process.env.FIREBASE_PROJECT_ID?.trim()
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim()
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n').trim()
+  const projectId = cleanEnv(process.env.FIREBASE_PROJECT_ID)
+  const clientEmail = cleanEnv(process.env.FIREBASE_CLIENT_EMAIL)
+  const privateKey = cleanEnv(process.env.FIREBASE_PRIVATE_KEY).replace(/\\n/g, '\n')
 
   if (projectId && clientEmail && privateKey) {
     return { projectId, clientEmail, privateKey }

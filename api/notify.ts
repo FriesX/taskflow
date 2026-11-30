@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createTransport } from 'nodemailer'
 import { sendNotification, setVapidDetails } from 'web-push'
-import { getAdminServices } from './_lib/firebaseAdmin.ts'
-import { normalizeLang, renderNotification, type NotificationEvent } from './_lib/templates.ts'
+import { getAdminServices } from './_lib/firebaseAdmin.js'
+import { normalizeLang, renderNotification, type NotificationEvent } from './_lib/templates.js'
 
 interface NotifyBody {
   type?: unknown
@@ -66,7 +66,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(401).json({ error: 'Invalid or expired Firebase ID token' })
   }
 
-  const body = (typeof req.body === 'object' && req.body !== null ? req.body : {}) as NotifyBody
+  let parsedBody: unknown = req.body
+  if (typeof parsedBody === 'string') {
+    try {
+      parsedBody = JSON.parse(parsedBody)
+    } catch {
+      parsedBody = {}
+    }
+  }
+  const body = (typeof parsedBody === 'object' && parsedBody !== null ? parsedBody : {}) as NotifyBody
   const type = body.type
 
   let recipientUid = ''
@@ -181,10 +189,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let pushCleaned = 0
 
   // 1. Send Email via Gmail SMTP (Nodemailer)
-  const gmailUser = process.env.GMAIL_USER?.trim()
-  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '').trim()
+  const gmailUser = process.env.GMAIL_USER?.trim().replace(/^["']|["']$/g, '')
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/^["']|["']$/g, '').replace(/\s+/g, '').trim()
 
-  if (emailAllowed && recipientEmail && gmailUser && gmailPass) {
+  let emailSkipReason: string | null = null
+  if (!emailAllowed) emailSkipReason = 'opted_out'
+  else if (!recipientEmail) emailSkipReason = 'missing_recipient_email'
+  else if (!gmailUser || !gmailPass) emailSkipReason = 'missing_gmail_env'
+
+  if (!emailSkipReason && gmailUser && gmailPass) {
     try {
       const transporter = createTransport({
         service: 'gmail',
@@ -202,6 +215,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
       emailSent = true
     } catch (err) {
+      emailSkipReason = 'smtp_error'
       console.error('[TaskFlow Notify] Email delivery error:', err)
     }
   }
@@ -263,6 +277,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.error('[TaskFlow Notify] Web Push setup error:', err)
     }
   }
+
+  console.log('[TaskFlow Notify] Result:', {
+    type: event.type,
+    lang,
+    emailSent,
+    emailSkipReason,
+    pushSent,
+    pushCleaned,
+    pushSubCount: pushSubsSnap.size,
+  })
 
   return res.status(200).json({
     ok: true,
