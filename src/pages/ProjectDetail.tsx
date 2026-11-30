@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Calendar, Kanban, List, UserPlus, Users } from 'lucide-react'
+import { ArrowLeft, Calendar, Kanban, List, Pencil, UserPlus, Users } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { isDeleted, projectProgress } from '../lib/taskLogic'
@@ -11,6 +11,7 @@ import TaskDialog from '../components/TaskDialog'
 import KanbanView from '../components/KanbanView'
 import CalendarView from '../components/CalendarView'
 import QuickAdd from '../components/QuickAdd'
+import ProjectDialog from '../components/ProjectDialog'
 import ProjectMembersDialog from '../components/ProjectMembersDialog'
 
 type ViewMode = 'list' | 'kanban' | 'calendar'
@@ -23,6 +24,7 @@ export default function ProjectDetail() {
   const [view, setView] = useState<ViewMode>('list')
   const [editing, setEditing] = useState<Task | null>(null)
   const [open, setOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [membersOpen, setMembersOpen] = useState(false)
 
   const project = projects.find(p => p.id === projectId)
@@ -114,6 +116,17 @@ export default function ProjectDetail() {
             <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-[var(--ink)] sm:text-3xl">
               {project.name}
             </h1>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                aria-label={t('project.edit')}
+                title={t('project.edit')}
+                className="grid h-8 w-8 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+              >
+                <Pencil size={15} aria-hidden />
+              </button>
+            )}
             <span className="rounded-md bg-[var(--success-soft)] px-2.5 py-1 font-mono-data text-xs font-semibold text-[var(--success)]">
               {progress}% {t('task.completed')}
             </span>
@@ -227,6 +240,12 @@ export default function ProjectDetail() {
           setOpen(false)
           setEditing(null)
         }}
+      />
+
+      <ProjectDialog
+        project={project}
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
       />
 
       <ProjectMembersDialog

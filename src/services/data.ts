@@ -87,6 +87,11 @@ export async function createProject(uid: string, p: Pick<Project, 'name' | 'colo
   return (await addDoc(collection(db, 'projects'), project)).id
 }
 
+export const updateProject = (
+  id: string,
+  patch: Partial<Pick<Project, 'name' | 'color' | 'icon' | 'status'>>,
+) => updateDoc(doc(db, 'projects', id), patch)
+
 export async function createLabel(uid: string, name: string, color: string) {
   return (await addDoc(collection(db, 'labels'), { name, color, ownerId: uid })).id
 }

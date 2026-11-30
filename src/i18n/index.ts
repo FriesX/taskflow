@@ -99,7 +99,9 @@ const en = {
     tasksCount: '{{count}} tasks', completed: 'completed', activeProjects: 'Active projects',
   },
   project: {
-    new: 'New project', name: 'Project name', color: 'Color', icon: 'Icon',
+    new: 'New project', edit: 'Edit project', updated: 'Project updated',
+    saveError: 'Failed to save project. Please try again.',
+    name: 'Project name', color: 'Color', icon: 'Icon',
     empty: 'No projects yet. Create your first project to get organized.',
     all: 'All projects', viewList: 'List', viewKanban: 'Kanban', viewCalendar: 'Calendar',
     deleteConfirm: 'Are you sure you want to delete this project?',
@@ -277,7 +279,9 @@ const id: typeof en = {
     tasksCount: '{{count}} tugas', completed: 'selesai', activeProjects: 'Proyek aktif',
   },
   project: {
-    new: 'Proyek baru', name: 'Nama proyek', color: 'Warna', icon: 'Ikon',
+    new: 'Proyek baru', edit: 'Ubah proyek', updated: 'Proyek diperbarui',
+    saveError: 'Gagal menyimpan proyek. Silakan coba lagi.',
+    name: 'Nama proyek', color: 'Warna', icon: 'Ikon',
     empty: 'Belum ada proyek. Buat proyek pertamamu untuk mulai mengorganisir tugas.',
     all: 'Semua proyek', viewList: 'Daftar', viewKanban: 'Kanban', viewCalendar: 'Kalender',
     deleteConfirm: 'Apakah Anda yakin ingin menghapus proyek ini?',
@@ -455,7 +459,9 @@ const zh: typeof en = {
     tasksCount: '{{count}} 个任务', completed: '已完成', activeProjects: '进行中的项目',
   },
   project: {
-    new: '新建项目', name: '项目名称', color: '颜色', icon: '图标',
+    new: '新建项目', edit: '编辑项目', updated: '项目已更新',
+    saveError: '保存项目失败，请重试。',
+    name: '项目名称', color: '颜色', icon: '图标',
     empty: '还没有项目。创建您的第一个项目以开始整理任务。',
     all: '所有项目', viewList: '列表', viewKanban: '看板', viewCalendar: '日历',
     deleteConfirm: '您确定要删除此项目吗？',

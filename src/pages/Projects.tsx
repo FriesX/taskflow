@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Heart,
   Home,
+  Pencil,
   Plus,
   Rocket,
   ShoppingCart,
@@ -20,7 +21,7 @@ import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
 import { isDeleted, projectProgress } from '../lib/taskLogic'
 import { acceptProjectInvite, declineOrCancelProjectInvite } from '../services/social'
-import type { ProjectInvite } from '../types'
+import type { Project, ProjectInvite } from '../types'
 import ProjectDialog from '../components/ProjectDialog'
 import { ProjectGridSkeleton, Skeleton } from '../components/Skeleton'
 
@@ -41,7 +42,23 @@ export default function Projects() {
   const { projects, tasks, incomingProjectInvites, profiles, ready } = useData()
   const { success, error } = useToast()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null)
+
+  const openCreateDialog = () => {
+    setEditingProject(null)
+    setDialogOpen(true)
+  }
+
+  const openEditDialog = (project: Project) => {
+    setEditingProject(project)
+    setDialogOpen(true)
+  }
+
+  const closeDialog = () => {
+    setDialogOpen(false)
+    setEditingProject(null)
+  }
 
   if (!ready) {
     return (
@@ -95,7 +112,7 @@ export default function Projects() {
         </div>
         <button
           type="button"
-          onClick={() => setDialogOpen(true)}
+          onClick={openCreateDialog}
           className="btn-primary px-4 py-2 text-sm"
         >
           <Plus size={16} aria-hidden strokeWidth={2.4} />
@@ -172,7 +189,7 @@ export default function Projects() {
           </p>
           <button
             type="button"
-            onClick={() => setDialogOpen(true)}
+            onClick={openCreateDialog}
             className="btn-primary px-4 py-2 text-sm"
           >
             <Plus size={16} aria-hidden />
@@ -187,12 +204,12 @@ export default function Projects() {
             const progress = projectProgress(p.id, tasks)
             const completedCount = projTasks.filter(t => t.status === 'done').length
             const isShared = p.memberIds.length > 1
+            const isOwner = user?.uid === p.ownerId
 
             return (
-              <Link
+              <div
                 key={p.id}
-                to={`/projects/${p.id}`}
-                className="surface-interactive group flex flex-col justify-between p-5"
+                className="surface-interactive group relative flex flex-col justify-between p-5"
               >
                 <div>
                   <div className="mb-4 flex items-center justify-between gap-2">
@@ -212,10 +229,26 @@ export default function Projects() {
                       <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-mono-data text-[11px] font-medium text-[var(--ink-secondary)]">
                         {projTasks.length} {t('stats.totalTasks').toLowerCase()}
                       </span>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => openEditDialog(p)}
+                          aria-label={`${t('project.edit')}: ${p.name}`}
+                          title={t('project.edit')}
+                          className="relative z-10 grid h-7 w-7 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+                        >
+                          <Pencil size={14} aria-hidden />
+                        </button>
+                      )}
                     </div>
                   </div>
                   <h2 className="truncate font-display text-base font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
-                    {p.name}
+                    <Link
+                      to={`/projects/${p.id}`}
+                      className="after:absolute after:inset-0 after:rounded-[14px] focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[var(--accent)]"
+                    >
+                      {p.name}
+                    </Link>
                   </h2>
                 </div>
 
@@ -231,13 +264,13 @@ export default function Projects() {
                     />
                   </div>
                 </div>
-              </Link>
+              </div>
             )
           })}
         </div>
       )}
 
-      <ProjectDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
+      <ProjectDialog project={editingProject} open={dialogOpen} onClose={closeDialog} />
     </div>
   )
 }
