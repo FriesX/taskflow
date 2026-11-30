@@ -1,6 +1,11 @@
-import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
+import { createPrivateKey, generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { cleanEnv, decodeFirestoreFields, verifyFirebaseIdToken } from './firebaseAdmin.js'
+import {
+  cleanEnv,
+  decodeFirestoreFields,
+  normalizePemPrivateKey,
+  verifyFirebaseIdToken,
+} from './firebaseAdmin.js'
 
 function buildSignedJwt(
   header: Record<string, unknown>,
@@ -14,10 +19,39 @@ function buildSignedJwt(
 }
 
 describe('firebaseAdmin REST & JWT helpers', () => {
-  it('strips accidental surrounding quotes and whitespace from env vars', () => {
-    expect(cleanEnv('  "taskflow-28960"  ')).toBe('taskflow-28960')
+  it('strips accidental surrounding quotes, trailing commas, and whitespace from env vars', () => {
+    expect(cleanEnv('  "taskflow-28960",  ')).toBe('taskflow-28960')
     expect(cleanEnv("'abc'")).toBe('abc')
     expect(cleanEnv(undefined)).toBe('')
+  })
+
+  it('normalizes mangled PEM private keys (single-line spaces, escaped \\n, JSON snippet, bare base64) for OpenSSL 3', () => {
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    })
+
+    const variants = [
+      // 1. Single-line space-flattened PEM (Vercel single-line input paste)
+      privateKey.replace(/\n/g, ' '),
+      // 2. Literal \n and double \\n with JSON quotes and trailing comma
+      `"private_key": "${privateKey.replace(/\n/g, '\\\\n')}",`,
+      // 3. Bare base64 body without BEGIN/END headers
+      privateKey
+        .replace(/-----BEGIN PRIVATE KEY-----/, '')
+        .replace(/-----END PRIVATE KEY-----/, '')
+        .replace(/\s+/g, ''),
+      // 4. Full service-account JSON pasted into FIREBASE_PRIVATE_KEY
+      JSON.stringify({ project_id: 'p', private_key: privateKey }),
+    ]
+
+    for (const v of variants) {
+      const normalized = normalizePemPrivateKey(v)
+      const keyObj = createPrivateKey({ key: normalized, format: 'pem' })
+      const sig = cryptoSign('RSA-SHA256', Buffer.from('test-payload'), keyObj)
+      expect(sig.length).toBeGreaterThan(100)
+    }
   })
 
   it('decodes nested Firestore REST document fields cleanly', () => {

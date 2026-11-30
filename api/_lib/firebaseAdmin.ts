@@ -1,4 +1,9 @@
-import { createPublicKey, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto'
+import {
+  createPrivateKey,
+  createPublicKey,
+  sign as cryptoSign,
+  verify as cryptoVerify,
+} from 'node:crypto'
 
 export interface ServiceAccountConfig {
   projectId: string
@@ -37,7 +42,59 @@ let tokenCache: TokenCache | null = null
 
 export function cleanEnv(val?: string): string {
   if (!val) return ''
-  return val.trim().replace(/^["']|["']$/g, '').trim()
+  return val
+    .trim()
+    .replace(/,+$/, '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim()
+}
+
+/**
+ * Reconstructs a canonical RFC 7468 64-char-wrapped PEM string from any pasted representation
+ * (single-line spaces, escaped `\n` / `\\n`, JSON key/quotes/comma wrappers, or bare base64).
+ */
+export function normalizePemPrivateKey(rawInput: string): string {
+  let raw = rawInput.trim()
+  if (!raw) return ''
+
+  // In case the entire service-account JSON was pasted into FIREBASE_PRIVATE_KEY
+  if (raw.startsWith('{') && raw.includes('private_key')) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      if (typeof parsed.private_key === 'string') {
+        raw = parsed.private_key
+      }
+    } catch {
+      // Continue with string cleanup below
+    }
+  }
+
+  // Strip optional `"private_key":` prefix, trailing commas, and surrounding quotes
+  raw = raw
+    .replace(/^["']?private_key["']?\s*:\s*/i, '')
+    .replace(/,+$/, '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\\r/g, '')
+    .replace(/\\n/g, '\n')
+
+  const isRsaHeader = /BEGIN\s+RSA\s+PRIVATE\s+KEY/i.test(raw)
+  const label = isRsaHeader ? 'RSA PRIVATE KEY' : 'PRIVATE KEY'
+
+  const body = raw
+    .replace(/-----BEGIN [A-Z0-9 ]+-----/gi, '')
+    .replace(/-----END [A-Z0-9 ]+-----/gi, '')
+    .replace(/[^A-Za-z0-9+/=]/g, '')
+
+  if (!body) return ''
+
+  const lines: string[] = []
+  for (let i = 0; i < body.length; i += 64) {
+    lines.push(body.slice(i, i + 64))
+  }
+
+  return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`
 }
 
 export function parseServiceAccount(): ServiceAccountConfig | null {
@@ -59,9 +116,9 @@ export function parseServiceAccount(): ServiceAccountConfig | null {
         ''
       if (projectId && clientEmail && privateKey) {
         return {
-          projectId: projectId.trim(),
-          clientEmail: clientEmail.trim(),
-          privateKey: privateKey.replace(/\\n/g, '\n').trim(),
+          projectId: cleanEnv(projectId),
+          clientEmail: cleanEnv(clientEmail),
+          privateKey: normalizePemPrivateKey(privateKey),
         }
       }
     } catch (err) {
@@ -71,7 +128,7 @@ export function parseServiceAccount(): ServiceAccountConfig | null {
 
   const projectId = cleanEnv(process.env.FIREBASE_PROJECT_ID)
   const clientEmail = cleanEnv(process.env.FIREBASE_CLIENT_EMAIL)
-  const privateKey = cleanEnv(process.env.FIREBASE_PRIVATE_KEY).replace(/\\n/g, '\n')
+  const privateKey = normalizePemPrivateKey(process.env.FIREBASE_PRIVATE_KEY || '')
 
   if (projectId && clientEmail && privateKey) {
     return { projectId, clientEmail, privateKey }
@@ -192,10 +249,19 @@ async function getGoogleAccessToken(sa: ServiceAccountConfig): Promise<string> {
     }),
   )
   const signingInput = `${headerB64}.${claimB64}`
+  let keyObj
+  try {
+    keyObj = createPrivateKey({ key: sa.privateKey, format: 'pem' })
+  } catch (err) {
+    console.error(
+      `[TaskFlow Notify] Failed to parse FIREBASE_PRIVATE_KEY (normalized PEM length: ${sa.privateKey.length}). Check that the full private_key from Firebase Service Account JSON was pasted without truncation.`,
+    )
+    throw err
+  }
   const signatureB64 = cryptoSign(
     'RSA-SHA256',
     Buffer.from(signingInput, 'utf8'),
-    sa.privateKey,
+    keyObj,
   ).toString('base64url')
 
   const assertion = `${signingInput}.${signatureB64}`
