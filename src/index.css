@@ -275,11 +275,11 @@
 }
 
 .animate-hero-enter {
-  animation: heroEnter 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: heroEnter 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-view-enter {
-  animation: heroEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: heroEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-toast-in {

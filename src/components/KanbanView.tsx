@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DndContext,
   DragOverlay,
@@ -164,9 +165,12 @@ export default function KanbanView({
         ))}
       </div>
 
-      <DragOverlay dropAnimation={dropAnimation} zIndex={50}>
-        {activeTask ? <KanbanCardContent task={activeTask} isOverlay /> : null}
-      </DragOverlay>
+      {createPortal(
+        <DragOverlay dropAnimation={dropAnimation} zIndex={50}>
+          {activeTask ? <KanbanCardContent task={activeTask} isOverlay /> : null}
+        </DragOverlay>,
+        document.body,
+      )}
     </DndContext>
   )
 }
