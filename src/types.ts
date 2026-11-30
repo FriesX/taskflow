@@ -69,3 +69,27 @@ export interface ProjectInvite {
   status: 'pending'
   createdAt: number
 }
+
+export interface NotificationPreferences {
+  emailProjectInvites: boolean
+  emailFriendRequests: boolean
+  pushProjectInvites: boolean
+  pushFriendRequests: boolean
+}
+
+export interface UserSettings {
+  language?: string
+  notificationPreferences?: Partial<NotificationPreferences>
+}
+
+export interface PushSubscriptionRecord {
+  id: string
+  endpoint: string
+  keys: {
+    p256dh: string
+    auth: string
+  }
+  userAgent: string
+  createdAt: number
+  updatedAt: number
+}

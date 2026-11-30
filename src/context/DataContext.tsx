@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import i18n from '../i18n'
 import { useAuth } from './AuthContext'
 import { subscribeLabels, subscribeProjectTasks, subscribeProjects, subscribeTasks } from '../services/data'
+import { subscribeUserSettings, syncUserLanguage } from '../services/notifications'
 import {
   ensureUserProfile,
   getProfilesByIds,
@@ -9,13 +11,14 @@ import {
   subscribeOwnProfile,
 } from '../services/social'
 import { mergeUniqueTasks } from '../lib/socialLogic'
-import type { Friendship, Label, Project, ProjectInvite, Task, UserProfile } from '../types'
+import type { Friendship, Label, Project, ProjectInvite, Task, UserProfile, UserSettings } from '../types'
 
 interface DataState {
   tasks: Task[]
   projects: Project[]
   labels: Label[]
   profile: UserProfile | null
+  userSettings: UserSettings | null
   friendships: Friendship[]
   incomingProjectInvites: ProjectInvite[]
   profiles: Record<string, UserProfile>
@@ -28,6 +31,7 @@ const Ctx = createContext<DataState>({
   projects: [],
   labels: [],
   profile: null,
+  userSettings: null,
   friendships: [],
   incomingProjectInvites: [],
   profiles: {},
@@ -43,6 +47,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [labels, setLabels] = useState<Label[]>([])
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
   const [friendships, setFriendships] = useState<Friendship[]>([])
   const [incomingProjectInvites, setIncomingProjectInvites] = useState<ProjectInvite[]>([])
   const [profiles, setProfiles] = useState<Record<string, UserProfile>>({})
@@ -66,6 +71,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         console.warn('[TaskFlow] Profile sync skipped (check Firestore rules):', err)
       })
 
+    syncUserLanguage(uid, i18n.language).catch(() => {})
+    const onLangChange = (lng: string) => {
+      syncUserLanguage(uid, lng).catch(() => {})
+    }
+    i18n.on('languageChanged', onLangChange)
+
     const offs = [
       subscribeTasks(uid, t => {
         setOwnTasks(t)
@@ -79,11 +90,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setProfiles(prev => ({ ...prev, [p.uid]: p }))
         fetchedUidsRef.current.add(p.uid)
       }),
+      subscribeUserSettings(uid, setUserSettings),
       subscribeFriendships(uid, setFriendships),
       subscribeIncomingProjectInvites(uid, setIncomingProjectInvites),
     ]
     return () => {
       active = false
+      i18n.off('languageChanged', onLangChange)
       offs.forEach(f => f())
     }
   }, [user])
@@ -159,6 +172,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         projects,
         labels,
         profile,
+        userSettings,
         friendships,
         incomingProjectInvites,
         profiles,

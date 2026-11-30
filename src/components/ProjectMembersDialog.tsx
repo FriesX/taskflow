@@ -13,6 +13,7 @@ import {
   sendProjectInvite,
   subscribeProjectInvitesForProject,
 } from '../services/social'
+import { triggerServerNotification } from '../services/notifications'
 
 function MemberAvatar({ profile, fallback }: { profile?: UserProfile; fallback: string }) {
   const label = profile?.displayName || fallback
@@ -43,7 +44,7 @@ export default function ProjectMembersDialog({
   open: boolean
   onClose: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const { user } = useAuth()
   const { friendships, profiles } = useData()
@@ -80,9 +81,14 @@ export default function ProjectMembersDialog({
   const handleInvite = async (friendUid: string) => {
     setBusyId(friendUid)
     try {
-      await sendProjectInvite(project, uid, friendUid)
+      const inviteId = await sendProjectInvite(project, uid, friendUid)
       const name = profiles[friendUid]?.displayName || profiles[friendUid]?.email || 'Friend'
       success(t('projectMembers.invited', { name }), project.name)
+      void triggerServerNotification(user, {
+        type: 'project_invite',
+        inviteId,
+        senderLang: i18n.language,
+      })
     } catch {
       error(t('friends.errGeneric'))
     } finally {

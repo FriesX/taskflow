@@ -13,11 +13,18 @@
       "destination": "https://taskflow-28960.firebaseapp.com/__/firebase/init.json"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|sw\\.js$|manifest\\.webmanifest$|icons/|favicon\\.svg$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
     {
       "source": "/(.*)",
       "headers": [

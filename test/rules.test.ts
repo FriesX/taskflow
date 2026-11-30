@@ -61,6 +61,22 @@ const projectInvite = (
   ...over,
 })
 
+const pushSubscription = (
+  id = 'sub1',
+  over: Record<string, unknown> = {},
+) => ({
+  id,
+  endpoint: 'https://fcm.googleapis.com/fcm/send/device-token-123',
+  keys: {
+    p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM',
+    auth: 'tBHItJI5svbpez7KI4CCXg',
+  },
+  userAgent: 'Mozilla/5.0 Chrome/130.0',
+  createdAt: 100,
+  updatedAt: 100,
+  ...over,
+})
+
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-taskflow',
@@ -127,6 +143,127 @@ describe('users', () => {
   it('only the user can read own profile', async () => {
     await assertSucceeds(setDoc(doc(as('alice'), 'users/alice'), { name: 'A' }))
     await assertFails(getDoc(doc(as('bob'), 'users/alice')))
+  })
+})
+
+describe('users/{userId}/pushSubscriptions', () => {
+  it('owner can create, get, list, update, and delete own push subscriptions', async () => {
+    const path = 'users/alice/pushSubscriptions/sub1'
+    await assertSucceeds(setDoc(doc(as('alice'), path), pushSubscription('sub1')))
+    await assertSucceeds(getDoc(doc(as('alice'), path)))
+    await assertSucceeds(getDocs(collection(as('alice'), 'users/alice/pushSubscriptions')))
+
+    await assertSucceeds(updateDoc(doc(as('alice'), path), {
+      endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/token-456',
+      keys: { p256dh: 'new-p256dh-key', auth: 'new-auth-key' },
+      userAgent: '',
+      updatedAt: 200,
+    }))
+
+    await assertSucceeds(deleteDoc(doc(as('alice'), path)))
+  })
+
+  it('denies cross-user and unauthenticated read, list, create, update, and delete', async () => {
+    const path = 'users/alice/pushSubscriptions/sub1'
+    const unauth = env.unauthenticatedContext().firestore()
+
+    // Create denied for other user and unauthenticated
+    await assertFails(setDoc(doc(as('bob'), path), pushSubscription('sub1')))
+    await assertFails(setDoc(doc(unauth, path), pushSubscription('sub1')))
+
+    // Seed valid subscription as alice
+    await assertSucceeds(setDoc(doc(as('alice'), path), pushSubscription('sub1')))
+
+    // Read (get + list), update, delete denied for bob
+    await assertFails(getDoc(doc(as('bob'), path)))
+    await assertFails(getDocs(collection(as('bob'), 'users/alice/pushSubscriptions')))
+    await assertFails(updateDoc(doc(as('bob'), path), { updatedAt: 200 }))
+    await assertFails(deleteDoc(doc(as('bob'), path)))
+
+    // Read (get + list), update, delete denied for unauthenticated
+    await assertFails(getDoc(doc(unauth, path)))
+    await assertFails(getDocs(collection(unauth, 'users/alice/pushSubscriptions')))
+    await assertFails(updateDoc(doc(unauth, path), { updatedAt: 200 }))
+    await assertFails(deleteDoc(doc(unauth, path)))
+  })
+
+  it('rejects invalid endpoints, keys, extra fields, missing fields, and mismatched id on create', async () => {
+    const path = 'users/alice/pushSubscriptions/sub1'
+
+    // id mismatch & oversized id
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('other')))
+    const longId = 'a'.repeat(129)
+    await assertFails(setDoc(
+      doc(as('alice'), `users/alice/pushSubscriptions/${longId}`),
+      pushSubscription(longId),
+    ))
+
+    // Invalid endpoints: non-https, empty, too short (<10), too long (>2048), wrong type
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      endpoint: 'http://fcm.googleapis.com/fcm/send/insecure',
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', { endpoint: '' })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', { endpoint: 'https://a' })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      endpoint: `https://${'a'.repeat(2041)}`,
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', { endpoint: 12345 })))
+
+    // Invalid keys: missing p256dh, missing auth, extra key, empty values, oversized values, non-map
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { auth: 'only-auth' },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { p256dh: 'only-p256dh' },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { p256dh: 'valid', auth: 'valid', extra: 'nope' },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { p256dh: '', auth: 'valid' },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { p256dh: 'k'.repeat(257), auth: 'valid' },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { p256dh: 'valid', auth: '' },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: { p256dh: 'valid', auth: 'a'.repeat(129) },
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      keys: 'not-a-map',
+    })))
+
+    // Oversized userAgent & extra top-level field & missing required field
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', {
+      userAgent: 'u'.repeat(257),
+    })))
+    await assertFails(setDoc(doc(as('alice'), path), pushSubscription('sub1', { extra: true })))
+    const missingUserAgent = { ...pushSubscription('sub1') } as Record<string, unknown>
+    delete missingUserAgent.userAgent
+    await assertFails(setDoc(doc(as('alice'), path), missingUserAgent))
+  })
+
+  it('rejects immutable id / createdAt mutations and invalid schema changes on update', async () => {
+    const path = 'users/alice/pushSubscriptions/sub1'
+    await assertSucceeds(setDoc(doc(as('alice'), path), pushSubscription('sub1')))
+
+    // Immutable fields
+    await assertFails(updateDoc(doc(as('alice'), path), { id: 'sub2', updatedAt: 200 }))
+    await assertFails(updateDoc(doc(as('alice'), path), { createdAt: 999, updatedAt: 200 }))
+
+    // Update bypass attempts
+    await assertFails(updateDoc(doc(as('alice'), path), {
+      endpoint: 'http://evil.example.com/push', updatedAt: 200,
+    }))
+    await assertFails(updateDoc(doc(as('alice'), path), {
+      keys: { p256dh: 'valid', auth: 'valid', extra: 'bad' }, updatedAt: 200,
+    }))
+    await assertFails(updateDoc(doc(as('alice'), path), {
+      keys: { p256dh: 'valid' }, updatedAt: 200,
+    }))
+    await assertFails(updateDoc(doc(as('alice'), path), { extra: 'nope', updatedAt: 200 }))
   })
 })
 

@@ -24,6 +24,14 @@ rules_version = '2';
 // Collection: users   Doc ID: {uid} (private owner-only settings/profile)
 //   - optional: name, avatar, timezone, language (strings), notificationPreferences (map <=30)
 //
+// Subcollection: users/{uid}/pushSubscriptions   Doc ID: {subId} (Web Push VAPID devices; owner only)
+//   - id: string 1-128 (== {subId}, immutable)
+//   - endpoint: string 10-2048 matching ^https://.*
+//   - keys: map with ONLY p256dh (string 1-256) and auth (string 1-128)
+//   - userAgent: string 0-256
+//   - createdAt: number (immutable)
+//   - updatedAt: number
+//
 // Collection: profiles   Doc ID: {uid} (collaborator profile card; get-only, no list)
 //   - uid: string 1-128 (== {uid}, immutable)
 //   - displayName: string 1-100
@@ -239,6 +247,28 @@ service cloud.firestore {
           (data.notificationPreferences is map && data.notificationPreferences.size() <= 30));
     }
 
+    function isValidPushKeys(k) {
+      return k is map &&
+        k.keys().hasOnly(['p256dh', 'auth']) &&
+        k.keys().hasAll(['p256dh', 'auth']) &&
+        isStr(k.p256dh, 1, 256) &&
+        isStr(k.auth, 1, 128);
+    }
+
+    function isValidPushSubscription(data, subId) {
+      return hasOnlyAllowedFields(data,
+               ['id', 'endpoint', 'keys', 'userAgent', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['id', 'endpoint', 'keys', 'userAgent', 'createdAt', 'updatedAt']) &&
+        isStr(data.id, 1, 128) &&
+        data.id == subId &&
+        isStr(data.endpoint, 10, 2048) &&
+        data.endpoint.matches('^https://.*') &&
+        isValidPushKeys(data['keys']) &&
+        isStr(data.userAgent, 0, 256) &&
+        data.createdAt is number &&
+        data.updatedAt is number;
+    }
+
     function isValidProfile(data, uid) {
       return hasOnlyAllowedFields(data,
                ['uid', 'displayName', 'email', 'photoURL', 'friendCode', 'updatedAt']) &&
@@ -394,6 +424,19 @@ service cloud.firestore {
       allow create: if isOwner(userId) && isValidUser(request.resource.data);
       allow update: if isOwner(userId) && isValidUser(request.resource.data);
       allow delete: if isOwner(userId);
+
+      // ===============================================================
+      // users/{userId}/pushSubscriptions (Web Push VAPID devices; owner only)
+      // ===============================================================
+      match /pushSubscriptions/{subId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidPushSubscription(request.resource.data, subId);
+        allow update: if isOwner(userId) &&
+          isValidPushSubscription(request.resource.data, subId) &&
+          unchanged(['id', 'createdAt']);
+        allow delete: if isOwner(userId);
+      }
     }
 
     // ===============================================================

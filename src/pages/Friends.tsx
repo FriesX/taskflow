@@ -13,6 +13,8 @@ import {
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
+import { friendshipPairId } from '../lib/socialLogic'
+import { triggerServerNotification } from '../services/notifications'
 import {
   FriendRequestError,
   acceptFriendRequest,
@@ -44,7 +46,7 @@ function UserAvatar({ profile, fallback }: { profile?: UserProfile; fallback: st
 }
 
 export default function Friends() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { user } = useAuth()
   const { profile, friendships, incomingProjectInvites, profiles } = useData()
   const { success, error } = useToast()
@@ -88,6 +90,11 @@ export default function Friends() {
       const target = await sendFriendRequest(uid, lookupInput)
       success(target.displayName, t('friends.requestSent'))
       setLookupInput('')
+      void triggerServerNotification(user, {
+        type: 'friend_request',
+        pairId: friendshipPairId(uid, target.uid),
+        senderLang: i18n.language,
+      })
     } catch (err) {
       if (err instanceof FriendRequestError) {
         const keyMap: Record<FriendRequestError['code'], string> = {
