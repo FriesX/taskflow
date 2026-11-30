@@ -1,20 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { format } from 'date-fns'
-import { AlertCircle, Check, Clock, Flag } from 'lucide-react'
+import { AlertCircle, Check, Clock, ListChecks } from 'lucide-react'
 import type { Task } from '../types'
 import { isOverdue, subtasksOf } from '../lib/taskLogic'
+import { getPriorityMeta } from '../lib/priority'
 import { toggleDone } from '../services/data'
 import { useData } from '../context/DataContext'
 import { useToast } from '../context/ToastContext'
-
-const PRIORITY_STYLE = [
-  null,
-  { label: 'p1', text: 'text-sky-700 dark:text-sky-400', ring: 'border-sky-500/60' },
-  { label: 'p2', text: 'text-amber-700 dark:text-amber-400', ring: 'border-amber-500/60' },
-  { label: 'p3', text: 'text-orange-700 dark:text-orange-400', ring: 'border-orange-500/60' },
-  { label: 'p4', text: 'text-[var(--danger)]', ring: 'border-[var(--danger)]' },
-]
 
 export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Task) => void }) {
   const { t } = useTranslation()
@@ -25,7 +18,7 @@ export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Tas
   const done = task.status === 'done'
   const overdue = isOverdue(task)
   const project = projects.find(p => p.id === task.projectId)
-  const priorityInfo = PRIORITY_STYLE[task.priority]
+  const priorityInfo = getPriorityMeta(task.priority)
   const subs = subtasksOf(tasks, task.id)
   const subsDone = subs.filter(s => s.status === 'done').length
 
@@ -41,7 +34,7 @@ export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Tas
 
   return (
     <li
-      className={`group flex items-start gap-3 rounded-xl border px-4 py-3.5 transition-all duration-200 ${
+      className={`group flex min-w-0 items-start gap-3 overflow-hidden rounded-xl border px-4 py-3.5 transition-all duration-200 ${
         justCompleted
           ? 'border-[var(--success)] bg-[var(--success-soft)]'
           : done
@@ -58,7 +51,7 @@ export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Tas
         className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-[1.75px] transition-all cursor-pointer active:scale-90 ${
           done
             ? 'border-[var(--success)] bg-[var(--success)] text-white animate-check-pop'
-            : `${priorityInfo?.ring || 'border-[var(--border-strong)]'} hover:border-[var(--accent)]`
+            : `${priorityInfo?.ringCls || 'border-[var(--border-strong)]'} hover:border-[var(--accent)]`
         }`}
       >
         {done && <Check size={12} strokeWidth={3} aria-hidden />}
@@ -69,8 +62,30 @@ export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Tas
         onClick={() => onOpen(task)}
         className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none"
       >
+        {(task.code || task.category || priorityInfo) && (
+          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            {task.code && (
+              <span className="max-w-full truncate rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-data text-[10px] font-semibold tracking-tight text-[var(--ink)]">
+                {task.code}
+              </span>
+            )}
+            {task.category && (
+              <span className="max-w-full truncate rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                {task.category}
+              </span>
+            )}
+            {priorityInfo && (
+              <span
+                className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-mono-data text-[10px] font-semibold ${priorityInfo.badgeCls}`}
+              >
+                {priorityInfo.code}
+              </span>
+            )}
+          </div>
+        )}
+
         <div
-          className={`truncate text-sm font-medium leading-snug transition-colors ${
+          className={`line-clamp-2 break-words [overflow-wrap:anywhere] text-sm font-medium leading-snug transition-colors ${
             done
               ? 'line-through text-[var(--ink-muted)]'
               : 'text-[var(--ink)] group-hover:text-[var(--accent)]'
@@ -79,7 +94,16 @@ export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Tas
           {task.title}
         </div>
 
-        {(task.dueAt || priorityInfo || project || task.labelIds.length > 0 || subs.length > 0) && (
+        {task.definitionOfDone && (
+          <div className="mt-1 flex items-start gap-1.5 text-xs text-[var(--ink-secondary)]">
+            <ListChecks size={13} className="mt-0.5 shrink-0 text-[var(--success)]" aria-hidden />
+            <span className="line-clamp-1 break-words [overflow-wrap:anywhere]">
+              {task.definitionOfDone}
+            </span>
+          </div>
+        )}
+
+        {(task.dueAt || project || task.labelIds.length > 0 || subs.length > 0) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
             {task.dueAt && (
               <span
@@ -94,13 +118,6 @@ export default function TaskItem({ task, onOpen }: { task: Task; onOpen: (t: Tas
                   {overdue && `${t('task.overdue')} · `}
                   {format(task.dueAt, 'MMM d, HH:mm')}
                 </span>
-              </span>
-            )}
-
-            {priorityInfo && (
-              <span className={`inline-flex items-center gap-1 font-mono-data font-medium ${priorityInfo.text}`}>
-                <Flag size={11} aria-hidden />
-                {t(`task.${priorityInfo.label}`)}
               </span>
             )}
 

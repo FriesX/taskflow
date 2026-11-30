@@ -4,7 +4,7 @@ import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing'
 import {
-  arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs,
+  arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs,
   query, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore'
 
@@ -124,6 +124,49 @@ describe('tasks', () => {
       await setDoc(doc(c.firestore(), 'tasks/t1'), task({ projectId: 'p1' }))
     })
     await assertFails(getDoc(doc(as('eve'), 'tasks/t1')))
+  })
+  it('allows creating and updating tasks with valid optional code, category, and definitionOfDone', async () => {
+    await assertSucceeds(setDoc(doc(as('alice'), 'tasks/t1'), task({
+      code: 'PROJ-101',
+      category: 'Backend',
+      definitionOfDone: 'All unit tests pass and PR is approved.',
+    })))
+    await assertSucceeds(updateDoc(doc(as('alice'), 'tasks/t1'), {
+      code: 'c'.repeat(32),
+      category: 'k'.repeat(40),
+      definitionOfDone: 'd'.repeat(5000),
+      updatedAt: 2,
+    }))
+    // Empty strings are valid (0..max)
+    await assertSucceeds(updateDoc(doc(as('alice'), 'tasks/t1'), {
+      code: '',
+      category: '',
+      definitionOfDone: '',
+      updatedAt: 3,
+    }))
+  })
+  it('rejects oversized or non-string code, category, and definitionOfDone on create and update', async () => {
+    // Create rejections: oversized
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ code: 'c'.repeat(33) })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ category: 'k'.repeat(41) })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ definitionOfDone: 'd'.repeat(5001) })))
+
+    // Create rejections: non-string
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ code: 123 })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ code: null })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ category: ['Backend'] })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ category: null })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ definitionOfDone: 42 })))
+    await assertFails(setDoc(doc(as('alice'), 'tasks/t1'), task({ definitionOfDone: null })))
+
+    // Update bypass rejections
+    await assertSucceeds(setDoc(doc(as('alice'), 'tasks/t1'), task()))
+    await assertFails(updateDoc(doc(as('alice'), 'tasks/t1'), { code: 'c'.repeat(33), updatedAt: 2 }))
+    await assertFails(updateDoc(doc(as('alice'), 'tasks/t1'), { code: 123, updatedAt: 2 }))
+    await assertFails(updateDoc(doc(as('alice'), 'tasks/t1'), { category: 'k'.repeat(41), updatedAt: 2 }))
+    await assertFails(updateDoc(doc(as('alice'), 'tasks/t1'), { category: false, updatedAt: 2 }))
+    await assertFails(updateDoc(doc(as('alice'), 'tasks/t1'), { definitionOfDone: 'd'.repeat(5001), updatedAt: 2 }))
+    await assertFails(updateDoc(doc(as('alice'), 'tasks/t1'), { definitionOfDone: { text: 'no' }, updatedAt: 2 }))
   })
 })
 
@@ -565,6 +608,106 @@ describe('projects', () => {
     // Valid self-leave
     await assertSucceeds(updateDoc(doc(as('bob'), 'projects/p1'), {
       memberIds: arrayRemove('bob'),
+    }))
+  })
+
+  it('allows creating and updating projects with valid optional codePrefix and categories', async () => {
+    await assertSucceeds(setDoc(doc(as('alice'), 'projects/p1'), project({
+      codePrefix: 'TF',
+      categories: ['Frontend', 'Backend'],
+    })))
+    // Owner can update codePrefix (including max 12 / empty) and add/edit/remove categories (up to 50)
+    await assertSucceeds(updateDoc(doc(as('alice'), 'projects/p1'), {
+      codePrefix: 'P'.repeat(12),
+      categories: Array.from({ length: 50 }, (_, i) => `Cat-${i}`),
+    }))
+    await assertSucceeds(updateDoc(doc(as('alice'), 'projects/p1'), {
+      codePrefix: '',
+      categories: ['Frontend'],
+    }))
+  })
+
+  it('rejects invalid codePrefix and categories on create and update', async () => {
+    // Oversized / non-string codePrefix on create
+    await assertFails(setDoc(doc(as('alice'), 'projects/p1'), project({ codePrefix: 'P'.repeat(13) })))
+    await assertFails(setDoc(doc(as('alice'), 'projects/p1'), project({ codePrefix: 123 })))
+    await assertFails(setDoc(doc(as('alice'), 'projects/p1'), project({ codePrefix: null })))
+
+    // Non-list / oversized (>50) categories on create
+    await assertFails(setDoc(doc(as('alice'), 'projects/p1'), project({ categories: 'Backend' })))
+    await assertFails(setDoc(doc(as('alice'), 'projects/p1'), project({ categories: null })))
+    await assertFails(setDoc(doc(as('alice'), 'projects/p1'), project({
+      categories: Array.from({ length: 51 }, (_, i) => `Cat-${i}`),
+    })))
+
+    // Update bypass rejections for owner
+    await assertSucceeds(setDoc(doc(as('alice'), 'projects/p1'), project()))
+    await assertFails(updateDoc(doc(as('alice'), 'projects/p1'), { codePrefix: 'P'.repeat(13) }))
+    await assertFails(updateDoc(doc(as('alice'), 'projects/p1'), { codePrefix: 99 }))
+    await assertFails(updateDoc(doc(as('alice'), 'projects/p1'), { categories: 'not-a-list' }))
+    await assertFails(updateDoc(doc(as('alice'), 'projects/p1'), {
+      categories: Array.from({ length: 51 }, (_, i) => `Cat-${i}`),
+    }))
+  })
+
+  it('non-owner member can append categories only; cannot remove, edit other fields, or exceed limit; outsider denied', async () => {
+    // Legacy project without categories field initially
+    await env.withSecurityRulesDisabled(async c => {
+      await setDoc(doc(c.firestore(), 'projects/p1'), project())
+    })
+
+    // Outsider cannot add categories
+    await assertFails(updateDoc(doc(as('eve'), 'projects/p1'), {
+      categories: arrayUnion('Hack'),
+    }))
+
+    // Non-owner member (bob) can add initial category on project without categories
+    await assertSucceeds(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: arrayUnion('Backend'),
+    }))
+
+    // Non-owner member (bob) can append another category
+    await assertSucceeds(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: arrayUnion('QA'),
+    }))
+
+    // Non-owner member cannot remove a category or overwrite existing ones
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: arrayRemove('Backend'),
+    }))
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: ['Backend', 'Replaced'],
+    }))
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: deleteField(),
+    }))
+
+    // Non-owner member cannot modify another field alongside categories
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: arrayUnion('Design'),
+      name: 'Hijacked',
+    }))
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: arrayUnion('Design'),
+      codePrefix: 'HACK',
+    }))
+
+    // Non-owner member cannot exceed 50 categories or write non-list
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: ['Backend', 'QA', ...Array.from({ length: 49 }, (_, i) => `Extra-${i}`)],
+    }))
+    await assertFails(updateDoc(doc(as('bob'), 'projects/p1'), {
+      categories: 'Backend',
+    }))
+
+    // Outsider still cannot update categories on project with existing categories
+    await assertFails(updateDoc(doc(as('eve'), 'projects/p1'), {
+      categories: arrayUnion('Intruder'),
+    }))
+
+    // Owner can still remove categories
+    await assertSucceeds(updateDoc(doc(as('alice'), 'projects/p1'), {
+      categories: arrayRemove('QA'),
     }))
   })
 })

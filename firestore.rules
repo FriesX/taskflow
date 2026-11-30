@@ -9,7 +9,7 @@ rules_version = '2';
 //   - ownerId: string 1-128 (immutable), memberIds: list<string> (1-100, contains owner)
 //   - status: 'active' | 'archived'
 //   - createdAt: number (immutable)
-//   - id: optional string 1-128
+//   - optional: id (string 1-128), codePrefix (string 0-12), categories (list <=50)
 //
 // Collection: tasks   Doc ID: auto (id field == doc id)
 //   - id, title (1-200), description (<=5000), status enum, priority int 0-4
@@ -17,6 +17,7 @@ rules_version = '2';
 //   - ownerId (immutable), createdAt (immutable), updatedAt: number
 //   - optional/nullable: startAt, dueAt, completedAt, deletedAt (number|null),
 //     projectId, parentTaskId, assigneeId (string|null)
+//   - optional: code (string 0-32), category (string 0-40), definitionOfDone (string 0-5000)
 //
 // Collection: labels   Doc ID: auto
 //   - name (1-100), color (<=32), ownerId (immutable), id: optional string
@@ -184,12 +185,23 @@ service cloud.firestore {
         newMembers.toSet().difference(oldMembers.toSet()).size() == 0;
     }
 
+    function canMemberAddProjectCategories() {
+      return request.auth.uid in resource.data.memberIds &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['categories']) &&
+        'categories' in request.resource.data &&
+        request.resource.data.categories is list &&
+        request.resource.data.categories.size() <= 50 &&
+        (!('categories' in resource.data) ||
+         request.resource.data.categories.hasAll(resource.data.categories));
+    }
+
     // ===============================================================
     // Domain Validators (used in BOTH create and update)
     // ===============================================================
     function isValidProject(data) {
       return hasOnlyAllowedFields(data,
-               ['id', 'name', 'color', 'icon', 'ownerId', 'memberIds', 'status', 'createdAt']) &&
+               ['id', 'name', 'color', 'icon', 'ownerId', 'memberIds', 'status', 'createdAt',
+                'codePrefix', 'categories']) &&
         data.keys().hasAll(['name', 'color', 'icon', 'ownerId', 'memberIds', 'status', 'createdAt']) &&
         (!('id' in data) || isStr(data.id, 1, 128)) &&
         isStr(data.name, 1, 100) &&
@@ -199,14 +211,17 @@ service cloud.firestore {
         data.memberIds is list && data.memberIds.size() >= 1 && data.memberIds.size() <= 100 &&
         data.ownerId in data.memberIds &&
         data.status in ['active', 'archived'] &&
-        data.createdAt is number;
+        data.createdAt is number &&
+        (!('codePrefix' in data) || isStr(data.codePrefix, 0, 12)) &&
+        (!('categories' in data) || (data.categories is list && data.categories.size() <= 50));
     }
 
     function isValidTask(data) {
       return hasOnlyAllowedFields(data,
                ['id', 'title', 'description', 'status', 'priority', 'startAt', 'dueAt',
                 'completedAt', 'projectId', 'parentTaskId', 'labelIds', 'ownerId',
-                'assigneeId', 'deletedAt', 'createdAt', 'updatedAt']) &&
+                'assigneeId', 'deletedAt', 'createdAt', 'updatedAt',
+                'code', 'category', 'definitionOfDone']) &&
         data.keys().hasAll(['id', 'title', 'description', 'status', 'priority', 'labelIds',
                             'ownerId', 'createdAt', 'updatedAt']) &&
         isStr(data.id, 1, 128) &&
@@ -221,6 +236,9 @@ service cloud.firestore {
         (!('projectId' in data) || isNullableId(data.projectId)) &&
         (!('parentTaskId' in data) || isNullableId(data.parentTaskId)) &&
         (!('assigneeId' in data) || isNullableId(data.assigneeId)) &&
+        (!('code' in data) || isStr(data.code, 0, 32)) &&
+        (!('category' in data) || isStr(data.category, 0, 40)) &&
+        (!('definitionOfDone' in data) || isStr(data.definitionOfDone, 0, 5000)) &&
         isStr(data.ownerId, 1, 128) &&
         data.labelIds is list && data.labelIds.size() <= 50 &&
         data.createdAt is number &&
@@ -349,7 +367,7 @@ service cloud.firestore {
 
       // Owner: full update (ownerId and createdAt immutable).
       // Invitee: self-join via valid projectInvites/{projectId}_{uid} (memberIds only).
-      // Member (non-owner): self-leave (memberIds only).
+      // Member (non-owner): self-leave (memberIds only) or append-only categories (categories only).
       allow update: if isAuthenticated() &&
         isValidProject(request.resource.data) &&
         (
@@ -357,6 +375,7 @@ service cloud.firestore {
            unchanged(['ownerId', 'createdAt']))
           || canSelfJoinProject(projectId)
           || canSelfLeaveProject()
+          || canMemberAddProjectCategories()
         );
 
       allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;

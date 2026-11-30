@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Briefcase, Code, Folder, GraduationCap, Heart, Home, Rocket, ShoppingCart, X } from 'lucide-react'
+import { Briefcase, Code, Folder, GraduationCap, Heart, Home, Plus, Rocket, ShoppingCart, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { createProject, updateProject } from '../services/data'
+import { normalizeCategoryName, normalizeCodePrefix } from '../lib/taskLogic'
 import { useToast } from '../context/ToastContext'
 import type { Project } from '../types'
 
@@ -76,6 +77,9 @@ function ProjectForm({
   const { success, error } = useToast()
   const nameInputRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(project?.name ?? '')
+  const [codePrefix, setCodePrefix] = useState(project?.codePrefix ?? '')
+  const [categories, setCategories] = useState<string[]>(project?.categories ?? [])
+  const [newCategory, setNewCategory] = useState('')
   const [color, setColor] = useState(project?.color ?? COLORS[0])
   const [icon, setIcon] = useState(project?.icon ?? ICONS[0].name)
   const [busy, setBusy] = useState(false)
@@ -87,17 +91,49 @@ function ProjectForm({
     return () => cancelAnimationFrame(frame)
   }, [])
 
+  const handleAddCategory = () => {
+    const normalized = normalizeCategoryName(newCategory)
+    if (!normalized) return
+    const exists = categories.some(c => c.toLowerCase() === normalized.toLowerCase())
+    if (!exists && categories.length < 50) {
+      setCategories(prev => [...prev, normalized])
+    }
+    setNewCategory('')
+  }
+
+  const handleRemoveCategory = (cat: string) => {
+    setCategories(prev => prev.filter(c => c !== cat))
+  }
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const trimmed = name.trim()
     if (!user || !trimmed) return
+    const pendingCat = normalizeCategoryName(newCategory)
+    const finalCategories =
+      pendingCat && !categories.some(c => c.toLowerCase() === pendingCat.toLowerCase()) && categories.length < 50
+        ? [...categories, pendingCat]
+        : categories
+    const normalizedPrefix = normalizeCodePrefix(codePrefix)
     setBusy(true)
     try {
       if (isEditing && project) {
-        await updateProject(project.id, { name: trimmed, color, icon })
+        await updateProject(project.id, {
+          name: trimmed,
+          color,
+          icon,
+          codePrefix: normalizedPrefix,
+          categories: finalCategories,
+        })
         success(trimmed, t('project.updated'))
       } else {
-        await createProject(user.uid, { name: trimmed, color, icon })
+        await createProject(user.uid, {
+          name: trimmed,
+          color,
+          icon,
+          codePrefix: normalizedPrefix,
+          categories: finalCategories,
+        })
         success(trimmed, t('project.new'))
       }
       onClose()
@@ -124,18 +160,87 @@ function ProjectForm({
         </button>
       </div>
 
-      <label className="block text-xs font-medium text-[var(--ink-secondary)]">
-        {t('project.name')}
-        <input
-          ref={nameInputRef}
-          className="input-field mt-1.5"
-          required
-          maxLength={100}
-          placeholder="e.g. Website Launch"
-          value={name}
-          onChange={e => setName(e.target.value)}
-        />
-      </label>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label className="block text-xs font-medium text-[var(--ink-secondary)] sm:col-span-2">
+          {t('project.name')}
+          <input
+            ref={nameInputRef}
+            className="input-field mt-1.5"
+            required
+            maxLength={100}
+            placeholder="e.g. Website Launch"
+            value={name}
+            onChange={e => setName(e.target.value)}
+          />
+        </label>
+
+        <label className="block text-xs font-medium text-[var(--ink-secondary)]">
+          {t('project.codePrefix')}
+          <input
+            className="input-field mt-1.5 font-mono-data uppercase"
+            maxLength={12}
+            placeholder={t('project.codePrefixPlaceholder')}
+            value={codePrefix}
+            onChange={e => setCodePrefix(e.target.value.toUpperCase())}
+          />
+        </label>
+      </div>
+
+      <div>
+        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--ink-secondary)]">
+            {t('project.categories')}
+          </span>
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            {t('project.categoriesHint')}
+          </span>
+        </div>
+        {categories.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {categories.map(cat => (
+              <span
+                key={cat}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--ink)]"
+              >
+                <span className="max-w-[180px] truncate">{cat}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveCategory(cat)}
+                  aria-label={`${t('task.delete')} ${cat}`}
+                  className="rounded text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer"
+                >
+                  <X size={12} aria-hidden />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            maxLength={40}
+            placeholder={t('project.categoryPlaceholder')}
+            value={newCategory}
+            onChange={e => setNewCategory(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                handleAddCategory()
+              }
+            }}
+            className="input-field py-2 text-xs"
+          />
+          <button
+            type="button"
+            onClick={handleAddCategory}
+            disabled={!newCategory.trim() || categories.length >= 50}
+            className="btn-secondary shrink-0 px-3 py-2 text-xs"
+          >
+            <Plus size={14} aria-hidden />
+            <span>{t('project.addCategory')}</span>
+          </button>
+        </div>
+      </div>
 
       <div>
         <span className="mb-2 block text-xs font-medium text-[var(--ink-secondary)]">

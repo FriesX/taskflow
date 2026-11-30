@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Filter, Search, X } from 'lucide-react'
 import { useData } from '../context/DataContext'
+import { PRIORITY_META, PRIORITY_ORDER } from '../lib/priority'
 import type { Priority, TaskStatus } from '../types'
 
 export interface FilterState {
@@ -148,11 +149,14 @@ export default function SearchBar({
                   className="input-field mt-1 py-2 text-xs"
                 >
                   <option value="all">{t('search.all')}</option>
-                  {[1, 2, 3, 4].map(p => (
-                    <option key={p} value={p}>
-                      {t(`task.p${p}`)}
-                    </option>
-                  ))}
+                  {PRIORITY_ORDER.map(p => {
+                    const meta = PRIORITY_META[p]
+                    return (
+                      <option key={p} value={p}>
+                        {meta.code} — {t(`task.${meta.i18nKey}`)}
+                      </option>
+                    )
+                  })}
                 </select>
               </label>
 

@@ -191,6 +191,8 @@ export default function SettingsPage() {
               name: p.name || 'Imported Project',
               color: p.color || '#1D4ED8',
               icon: p.icon || 'folder',
+              codePrefix: p.codePrefix || '',
+              categories: Array.isArray(p.categories) ? p.categories : [],
             })
           }
         }
@@ -200,6 +202,9 @@ export default function SettingsPage() {
               await createTask(user.uid, {
                 title: item.title,
                 description: item.description || '',
+                code: item.code || '',
+                category: item.category || '',
+                definitionOfDone: item.definitionOfDone || '',
                 priority: (item.priority as Priority) || 0,
                 dueAt: item.dueAt || null,
                 status: item.status || 'todo',

@@ -242,14 +242,21 @@ export default function Projects() {
                       )}
                     </div>
                   </div>
-                  <h2 className="truncate font-display text-base font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
-                    <Link
-                      to={`/projects/${p.id}`}
-                      className="after:absolute after:inset-0 after:rounded-[14px] focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[var(--accent)]"
-                    >
-                      {p.name}
-                    </Link>
-                  </h2>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {p.codePrefix && (
+                      <span className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-data text-[10px] font-semibold text-[var(--ink-secondary)]">
+                        {p.codePrefix}
+                      </span>
+                    )}
+                    <h2 className="truncate font-display text-base font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
+                      <Link
+                        to={`/projects/${p.id}`}
+                        className="after:absolute after:inset-0 after:rounded-[14px] focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[var(--accent)]"
+                      >
+                        {p.name}
+                      </Link>
+                    </h2>
+                  </div>
                 </div>
 
                 <div className="mt-6 border-t border-[var(--border)] pt-3.5">

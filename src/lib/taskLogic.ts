@@ -1,5 +1,5 @@
 import { endOfDay, isBefore, startOfDay } from 'date-fns'
-import type { Task } from '../types'
+import type { Project, Task } from '../types'
 
 export const isDeleted = (t: Task) => t.deletedAt != null
 export const isActive = (t: Task) => !isDeleted(t) && t.status !== 'archived' && !t.parentTaskId
@@ -57,6 +57,53 @@ export function todaySummary(tasks: Task[], now = new Date()) {
   }
 }
 
+export function normalizeCodePrefix(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 12)
+}
+
+export function normalizeCategoryName(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').slice(0, 40)
+}
+
+/** Suggests the next sequential task code (e.g. SF-01, SF-02) for a project. */
+export function suggestNextTaskCode(
+  project: Pick<Project, 'codePrefix'> | null | undefined,
+  projectTasks: Pick<Task, 'code'>[],
+): string {
+  const explicitPrefix = normalizeCodePrefix(project?.codePrefix ?? '')
+  const codePattern = /^([A-Za-z0-9_]+)-(\d+)$/
+
+  let prefix = explicitPrefix
+  if (!prefix) {
+    for (const t of projectTasks) {
+      const m = t.code?.trim().match(codePattern)
+      if (m) {
+        prefix = m[1].toUpperCase()
+        break
+      }
+    }
+  }
+  if (!prefix) return ''
+
+  let maxNum = 0
+  let padWidth = 2
+  const upperPrefix = prefix.toUpperCase()
+  for (const t of projectTasks) {
+    const m = t.code?.trim().match(codePattern)
+    if (m && m[1].toUpperCase() === upperPrefix) {
+      const num = Number.parseInt(m[2], 10)
+      if (!Number.isNaN(num) && num > maxNum) maxNum = num
+      if (m[2].length > padWidth) padWidth = m[2].length
+    }
+  }
+
+  return `${upperPrefix}-${String(maxNum + 1).padStart(padWidth, '0')}`
+}
+
 export function filterTasks(
   tasks: Task[],
   query: string,
@@ -70,7 +117,10 @@ export function filterTasks(
     if (q) {
       const matchTitle = t.title.toLowerCase().includes(q)
       const matchDesc = t.description?.toLowerCase().includes(q)
-      if (!matchTitle && !matchDesc) return false
+      const matchCode = t.code?.toLowerCase().includes(q)
+      const matchCategory = t.category?.toLowerCase().includes(q)
+      const matchDod = t.definitionOfDone?.toLowerCase().includes(q)
+      if (!matchTitle && !matchDesc && !matchCode && !matchCategory && !matchDod) return false
     }
     return true
   })

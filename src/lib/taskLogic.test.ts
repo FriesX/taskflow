@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../types'
-import { isOverdue, isToday, isUpcoming, isCompletedToday, progressOf, projectProgress, todaySummary, filterTasks } from './taskLogic'
+import {
+  isOverdue,
+  isToday,
+  isUpcoming,
+  isCompletedToday,
+  progressOf,
+  projectProgress,
+  todaySummary,
+  filterTasks,
+  normalizeCodePrefix,
+  normalizeCategoryName,
+  suggestNextTaskCode,
+} from './taskLogic'
 
 const now = new Date(2026, 9, 26, 12, 0)
 const mk = (o: Partial<Task>): Task => ({
@@ -46,15 +58,40 @@ describe('taskLogic', () => {
     // 2 due today + 1 upcoming completed today = 3 total, 2 completed = 67%
     expect(todaySummary(ts, now)).toEqual({ total: 3, done: 2, remaining: 1, percent: 67 })
   })
-  it('filters tasks by query, priority, and project', () => {
+  it('filters tasks by query, priority, project, code, category, and definition of done', () => {
     const list = [
       mk({ id: '1', title: 'Buy groceries', priority: 1, projectId: 'p1', status: 'todo' }),
-      mk({ id: '2', title: 'Deploy website', priority: 4, projectId: 'p2', status: 'doing' }),
+      mk({
+        id: '2',
+        title: 'Init folder',
+        code: 'SF-01',
+        category: 'Setup',
+        definitionOfDone: 'ReplicatedStorage folders created',
+        priority: 4,
+        projectId: 'p2',
+        status: 'doing',
+      }),
       mk({ id: '3', title: 'Buy books', description: 'science fiction', priority: 2, projectId: 'p1', status: 'todo' }),
     ]
     expect(filterTasks(list, 'buy', { priority: 'all', status: 'all', projectId: 'all' })).toHaveLength(2)
     expect(filterTasks(list, '', { priority: 4, status: 'all', projectId: 'all' })).toHaveLength(1)
     expect(filterTasks(list, '', { priority: 'all', status: 'all', projectId: 'p1' })).toHaveLength(2)
     expect(filterTasks(list, 'science', { priority: 'all', status: 'all', projectId: 'all' })).toHaveLength(1)
+    expect(filterTasks(list, 'sf-01', { priority: 'all', status: 'all', projectId: 'all' })).toHaveLength(1)
+    expect(filterTasks(list, 'setup', { priority: 'all', status: 'all', projectId: 'all' })).toHaveLength(1)
+    expect(filterTasks(list, 'replicatedstorage', { priority: 'all', status: 'all', projectId: 'all' })).toHaveLength(1)
+  })
+
+  it('normalizes code prefix and category names and suggests sequential task codes', () => {
+    expect(normalizeCodePrefix('  sf! ')).toBe('SF')
+    expect(normalizeCategoryName('  Core   Gameplay  ')).toBe('Core Gameplay')
+    expect(suggestNextTaskCode({ codePrefix: 'SF' }, [])).toBe('SF-01')
+    expect(
+      suggestNextTaskCode({ codePrefix: 'sf' }, [mk({ code: 'SF-01' }), mk({ code: 'SF-09' })]),
+    ).toBe('SF-10')
+    expect(
+      suggestNextTaskCode({ codePrefix: '' }, [mk({ code: 'RBX-003' })]),
+    ).toBe('RBX-004')
+    expect(suggestNextTaskCode({ codePrefix: '' }, [])).toBe('')
   })
 })

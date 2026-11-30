@@ -130,7 +130,9 @@ export default function CalendarView({
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ backgroundColor: proj?.color || 'var(--accent)' }}
                       />
-                      <span className="truncate font-medium">{task.title}</span>
+                      <span className="truncate font-medium">
+                        {task.code ? `${task.code} · ${task.title}` : task.title}
+                      </span>
                     </button>
                   )
                 })}

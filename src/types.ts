@@ -5,6 +5,9 @@ export interface Task {
   id: string
   title: string
   description: string
+  code?: string
+  category?: string
+  definitionOfDone?: string
   status: TaskStatus
   priority: Priority
   startAt: number | null
@@ -25,6 +28,8 @@ export interface Project {
   name: string
   color: string
   icon: string
+  codePrefix?: string
+  categories?: string[]
   ownerId: string
   memberIds: string[]
   status: 'active' | 'archived'

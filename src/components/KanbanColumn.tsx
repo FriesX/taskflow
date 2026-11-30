@@ -28,7 +28,7 @@ export default function KanbanColumn({
   return (
     <div
       ref={setNodeRef}
-      className={`flex min-h-[420px] flex-col rounded-2xl border p-3 transition-colors ${
+      className={`flex min-h-[420px] min-w-0 flex-col rounded-2xl border p-3 transition-colors ${
         isOver
           ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
           : 'border-[var(--border)] bg-[var(--bg-subtle)]/70'
@@ -54,7 +54,7 @@ export default function KanbanColumn({
         </button>
       </div>
 
-      <div className="flex-1 space-y-2">
+      <div className="min-w-0 flex-1 space-y-2">
         {tasks.map(task => (
           <KanbanCard key={task.id} task={task} onOpen={onOpen} />
         ))}

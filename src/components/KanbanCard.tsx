@@ -1,19 +1,12 @@
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { format } from 'date-fns'
-import { AlertCircle, Clock, Flag } from 'lucide-react'
+import { AlertCircle, Clock, ListChecks } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Task } from '../types'
 import { isOverdue } from '../lib/taskLogic'
+import { getPriorityMeta } from '../lib/priority'
 import { useData } from '../context/DataContext'
-
-const PRIORITY_TEXT = [
-  null,
-  { label: 'p1', cls: 'text-sky-700 dark:text-sky-400' },
-  { label: 'p2', cls: 'text-amber-700 dark:text-amber-400' },
-  { label: 'p3', cls: 'text-orange-700 dark:text-orange-400' },
-  { label: 'p4', cls: 'text-[var(--danger)]' },
-]
 
 export default function KanbanCard({ task, onOpen }: { task: Task; onOpen: (t: Task) => void }) {
   const { t } = useTranslation()
@@ -31,7 +24,8 @@ export default function KanbanCard({ task, onOpen }: { task: Task; onOpen: (t: T
     opacity: isDragging ? 0.5 : 1,
   }
 
-  const priorityInfo = PRIORITY_TEXT[task.priority]
+  const priorityInfo = getPriorityMeta(task.priority)
+  const hasHeaderBadges = Boolean(task.code || task.category || priorityInfo)
 
   return (
     <div
@@ -40,23 +34,59 @@ export default function KanbanCard({ task, onOpen }: { task: Task; onOpen: (t: T
       {...attributes}
       {...listeners}
       onClick={() => onOpen(task)}
-      className={`cursor-grab active:cursor-grabbing rounded-xl border bg-[var(--bg-surface)] p-3.5 transition-all hover:border-[var(--border-strong)] hover:-translate-y-[1px] ${
+      className={`min-w-0 overflow-hidden cursor-grab active:cursor-grabbing rounded-xl border bg-[var(--bg-surface)] p-3.5 transition-all hover:border-[var(--border-strong)] hover:-translate-y-[1px] ${
         isDragging ? 'border-[var(--accent)] shadow-[var(--shadow-md)]' : 'border-[var(--border)]'
       }`}
     >
+      {hasHeaderBadges && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          {task.code && (
+            <span className="max-w-full truncate rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-data text-[10px] font-semibold tracking-tight text-[var(--ink)]">
+              {task.code}
+            </span>
+          )}
+          {task.category && (
+            <span className="max-w-full truncate rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+              {task.category}
+            </span>
+          )}
+          {priorityInfo && (
+            <span
+              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-mono-data text-[10px] font-semibold ${priorityInfo.badgeCls}`}
+            >
+              {priorityInfo.code}
+            </span>
+          )}
+        </div>
+      )}
+
       <div
-        className={`text-sm font-medium leading-snug ${
+        className={`break-words [overflow-wrap:anywhere] text-sm font-medium leading-snug ${
           done ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink)]'
         }`}
       >
         {task.title}
       </div>
+
       {task.description && (
-        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
+        <p className="mt-1.5 line-clamp-2 break-words [overflow-wrap:anywhere] text-xs leading-relaxed text-[var(--ink-secondary)]">
           {task.description}
         </p>
       )}
-      {(task.dueAt || priorityInfo || task.labelIds.length > 0) && (
+
+      {task.definitionOfDone && (
+        <div className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/70 px-2.5 py-1.5">
+          <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            <ListChecks size={11} className="shrink-0 text-[var(--success)]" aria-hidden />
+            <span>{t('task.dodShort')}</span>
+          </div>
+          <p className="mt-0.5 line-clamp-2 break-words [overflow-wrap:anywhere] text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+            {task.definitionOfDone}
+          </p>
+        </div>
+      )}
+
+      {(task.dueAt || task.labelIds.length > 0) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
           {task.dueAt && (
             <span
@@ -70,17 +100,11 @@ export default function KanbanCard({ task, onOpen }: { task: Task; onOpen: (t: T
               {format(task.dueAt, 'MMM d')}
             </span>
           )}
-          {priorityInfo && (
-            <span className={`inline-flex items-center gap-0.5 font-mono-data font-medium ${priorityInfo.cls}`}>
-              <Flag size={10} aria-hidden />
-              {t(`task.${priorityInfo.label}`)}
-            </span>
-          )}
           {task.labelIds.map(id => {
             const l = labels.find(x => x.id === id)
             return (
               l && (
-                <span key={id} className="font-mono-data font-medium" style={{ color: l.color }}>
+                <span key={id} className="max-w-full truncate font-mono-data font-medium" style={{ color: l.color }}>
                   #{l.name}
                 </span>
               )
